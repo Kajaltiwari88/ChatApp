@@ -6,6 +6,7 @@ import userRoutes from "./routes/user.routes.js";
 import { connectRabbitMQ } from "./config/rabbitmq.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
+import userProfileRoutes from "./routes/userProfile.routes.js";
 
 dotenv.config();
 
@@ -20,6 +21,7 @@ app.use(cookieParser());
 app.use(cors());
 
 app.use("/api/v1/", userRoutes);
+app.use("/api/v1/", userProfileRoutes);
 
 const startServer = async () => {
   try {
