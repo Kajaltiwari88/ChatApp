@@ -11,14 +11,19 @@ import userProfileRoutes from "./routes/userProfile.routes.js";
 dotenv.config();
 
 const app = express();
+app.use(
+  cors({
+    origin: "http://localhost:3000",
+    credentials: true,
+  }),
+);
+
 const port = 3001;
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use(cookieParser());
-
-app.use(cors());
 
 app.use("/api/v1/", userRoutes);
 app.use("/api/v1/", userProfileRoutes);

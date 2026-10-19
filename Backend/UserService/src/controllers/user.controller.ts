@@ -3,7 +3,6 @@ import { randomInt } from "node:crypto";
 import bcrypt from "bcrypt";
 
 import { HashPassword, UserModel } from "../models/users.model.js";
-
 import { TryCatch } from "../helpers/TryCatch.js";
 import redisClient from "../config/redis.js";
 import { publishToQueue } from "../config/rabbitmq.js";
@@ -19,12 +18,25 @@ const cookieOptions = {
   path: "/",
 };
 
+type PendingRegistration = {
+  name: string;
+  email: string;
+  password: string;
+};
+
 export const userRegister = TryCatch(async (req: Request, res: Response) => {
   const { name, email, password } = req.body;
 
-  if (!name || !email || !password) {
+  if (
+    typeof name !== "string" ||
+    typeof email !== "string" ||
+    typeof password !== "string" ||
+    !name.trim() ||
+    !email.trim() ||
+    !password
+  ) {
     return res.status(400).json({
-      message: "All fields are required",
+      message: "Name, email, and password are required",
     });
   }
 
@@ -40,7 +52,9 @@ export const userRegister = TryCatch(async (req: Request, res: Response) => {
     });
   }
 
+  const otpKey = `otp:${normalizedEmail}`;
   const rateLimitKey = `register:${normalizedEmail}`;
+  const pendingKey = `pending-registration:${normalizedEmail}`;
 
   const rateLimit = await redisClient.get(rateLimitKey);
 
@@ -51,15 +65,21 @@ export const userRegister = TryCatch(async (req: Request, res: Response) => {
   }
 
   const otp = randomInt(100000, 1000000).toString();
-  const otpKey = `otp:${normalizedEmail}`;
 
-  await redisClient.set(otpKey, otp, {
+  const hashedPassword = await HashPassword(password);
+
+  const pendingRegistration: PendingRegistration = {
+    name: name.trim(),
+    email: normalizedEmail,
+    password: hashedPassword,
+  };
+
+  await redisClient.set(pendingKey, JSON.stringify(pendingRegistration), {
     EX: 300,
   });
 
-  await redisClient.set(rateLimitKey, "true", {
-    EX: 60,
-  });
+  await redisClient.set(otpKey, otp, { EX: 300 });
+  await redisClient.set(rateLimitKey, "true", { EX: 60 });
 
   try {
     await publishToQueue("sendOtpQueue", {
@@ -68,7 +88,8 @@ export const userRegister = TryCatch(async (req: Request, res: Response) => {
       text: `Your OTP is ${otp}. It expires in 5 minutes.`,
     });
   } catch (error) {
-    await redisClient.del([otpKey, rateLimitKey]);
+    await redisClient.del([otpKey, rateLimitKey, pendingKey]);
+
     throw error;
   }
 
@@ -78,51 +99,70 @@ export const userRegister = TryCatch(async (req: Request, res: Response) => {
 });
 
 export const verifyOtp = TryCatch(async (req: Request, res: Response) => {
-  const { name, email, password, otp: enteredOtp } = req.body;
+  const { email, otp: enteredOtp } = req.body;
 
-  if (!name || !email || !password || !enteredOtp) {
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    enteredOtp === undefined ||
+    enteredOtp === null ||
+    !/^\d{6}$/.test(String(enteredOtp))
+  ) {
     return res.status(400).json({
-      message: "name, email, password, and OTP are required",
+      message: "A valid email and 6-digit OTP are required",
     });
   }
 
   const normalizedEmail = email.trim().toLowerCase();
+
   const otpKey = `otp:${normalizedEmail}`;
+  const rateLimitKey = `register:${normalizedEmail}`;
+  const pendingKey = `pending-registration:${normalizedEmail}`;
 
-  const storedOtp = await redisClient.get(otpKey);
+  const [storedOtp, pendingData] = await Promise.all([
+    redisClient.get(otpKey),
+    redisClient.get(pendingKey),
+  ]);
 
-  if (!storedOtp || enteredOtp.toString() !== storedOtp) {
+  if (!storedOtp || storedOtp !== String(enteredOtp)) {
     return res.status(400).json({
       message: "Invalid or expired OTP",
     });
   }
 
+  if (!pendingData) {
+    return res.status(400).json({
+      message: "Registration expired. Please register again.",
+    });
+  }
+
+  const registration = JSON.parse(pendingData) as PendingRegistration;
+
+  // Check again in case the email was registered in the meantime.
   const existingUser = await UserModel.findOne({
     email: normalizedEmail,
   });
 
   if (existingUser) {
-    await redisClient.del([otpKey, `register:${normalizedEmail}`]);
+    await redisClient.del([otpKey, rateLimitKey, pendingKey]);
 
     return res.status(409).json({
-      message: "Email already exists",
+      message: "Email already exists. Please log in.",
     });
   }
 
-  const hashedPassword = await HashPassword(password);
-
-  const newUser = new UserModel({
-    name,
-    email: normalizedEmail,
-    password: hashedPassword,
+  // Password is already hashed in Redis. Do not hash it again.
+  const newUser = await UserModel.create({
+    name: registration.name,
+    email: registration.email,
+    password: registration.password,
   });
-
-  await newUser.save();
 
   const accessToken = await generateAccessToken(newUser._id.toString());
 
-  await redisClient.del([otpKey, `register:${normalizedEmail}`]);
   res.cookie("accessToken", accessToken, cookieOptions);
+
+  await redisClient.del([otpKey, rateLimitKey, pendingKey]);
 
   return res.status(201).json({
     message: "Registration successful",
@@ -134,10 +174,16 @@ export const verifyOtp = TryCatch(async (req: Request, res: Response) => {
   });
 });
 
+// LOGIN: No changes required.
 export const userLogin = TryCatch(async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    typeof password !== "string" ||
+    !password
+  ) {
     return res.status(400).json({
       message: "Email and password are required",
     });
@@ -155,7 +201,7 @@ export const userLogin = TryCatch(async (req: Request, res: Response) => {
     });
   }
 
-  const isPasswordValid = await bcrypt.compare(password, user?.password);
+  const isPasswordValid = await bcrypt.compare(password, user.password);
 
   if (!isPasswordValid) {
     return res.status(401).json({
@@ -164,6 +210,7 @@ export const userLogin = TryCatch(async (req: Request, res: Response) => {
   }
 
   const accessToken = await generateAccessToken(user._id.toString());
+
   res.cookie("accessToken", accessToken, cookieOptions);
 
   return res.status(200).json({
