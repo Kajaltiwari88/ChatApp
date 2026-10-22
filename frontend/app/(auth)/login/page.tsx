@@ -1,37 +1,66 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api } from "../../../lib/api";
-import AuthLayout from "../../../components/AuthLayout";
 import toast from "react-hot-toast";
+
+import AuthLayout from "@/components/AuthLayout";
+import { useAuth } from "@/context/AuthContext";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { user, loading: userLoading, login } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!userLoading && user) {
+      router.replace("/chat");
+    }
+  }, [user, userLoading, router]);
 
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
+
+    if (submitting) return;
+
+    setSubmitting(true);
     setError("");
 
     try {
-      await api.post("/auth/login", { email, password });
+      await login(email.trim(), password);
 
+      toast.success("Login successful!");
       router.replace("/chat");
-    } catch (error: any) {
-      toast.error(
-        error?.response?.data?.message ||
-          "Login failed. Check your credentials and try again.",
-      );
+    } catch (err: unknown) {
+      const responseMessage = (
+        err as {
+          response?: {
+            data?: {
+              message?: string;
+            };
+          };
+        }
+      )?.response?.data?.message;
+
+      const message =
+        responseMessage ||
+        (err instanceof Error ? err.message : null) ||
+        "Login failed. Check your credentials and try again.";
+
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
+  }
+
+  if (userLoading || user) {
+    return null;
   }
 
   return (
@@ -52,30 +81,40 @@ export default function LoginPage() {
     >
       <form onSubmit={handleLogin} className="space-y-5 text-black">
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <label htmlFor="email" className="mb-2 block text-sm font-medium">
             Email address
           </label>
+
           <input
+            id="email"
+            name="email"
             required
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
             autoComplete="email"
-            className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100"
+            disabled={submitting}
+            className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100 disabled:opacity-60"
           />
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">Password</label>
+          <label htmlFor="password" className="mb-2 block text-sm font-medium">
+            Password
+          </label>
+
           <input
+            id="password"
+            name="password"
             required
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password"
             autoComplete="current-password"
-            className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100"
+            disabled={submitting}
+            className="w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:border-violet-500 focus:ring-4 focus:ring-violet-100 disabled:opacity-60"
           />
         </div>
 
@@ -86,10 +125,11 @@ export default function LoginPage() {
         )}
 
         <button
-          disabled={loading}
-          className="w-full rounded-xl bg-violet-700 px-4 py-3 font-semibold text-white hover:bg-violet-800 disabled:opacity-60"
+          type="submit"
+          disabled={submitting}
+          className="w-full rounded-xl bg-violet-700 px-4 py-3 font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {loading ? "Signing in..." : "Sign in"}
+          {submitting ? "Signing in..." : "Sign in"}
         </button>
       </form>
     </AuthLayout>
