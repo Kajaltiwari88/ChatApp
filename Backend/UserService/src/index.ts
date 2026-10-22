@@ -2,11 +2,12 @@ import express from "express";
 import dotenv from "dotenv";
 import { connectDB } from "./config/db.js";
 import { connectRedis } from "./config/redis.js";
-import userRoutes from "./routes/user.routes.js";
+import authRoutes from "./routes/auth.routes.js";
 import { connectRabbitMQ } from "./config/rabbitmq.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import userProfileRoutes from "./routes/userProfile.routes.js";
+import userRoutes from "./routes/user.routes.js";
+import profileRoute from "./routes/profile.route.js";
 
 dotenv.config();
 
@@ -25,8 +26,9 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use(cookieParser());
 
+app.use("/api/v1/", authRoutes);
 app.use("/api/v1/", userRoutes);
-app.use("/api/v1/", userProfileRoutes);
+app.use("/api/v1/", profileRoute);
 
 const startServer = async () => {
   try {

@@ -1,14 +1,12 @@
 import { Router } from "express";
 import {
-  userLogin,
-  userRegister,
-  verifyOtp,
+  getAllUsers,
+  getUserById,
 } from "../controllers/user.controller.js";
+import { authMiddleware } from "../middlewares/auth.middleware.js";
 
-const userRoutes = Router();
+const userProfileRoutes = Router();
 
-userRoutes.post("/auth/register", userRegister);
-userRoutes.post("/auth/verify-otp", verifyOtp);
-userRoutes.post("/auth/login", userLogin);
-
-export default userRoutes;
+userProfileRoutes.get("/users", authMiddleware, getAllUsers);
+userProfileRoutes.get("/users/:id", authMiddleware, getUserById);
+export default userProfileRoutes;
