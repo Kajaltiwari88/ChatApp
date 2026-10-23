@@ -4,17 +4,24 @@ import dotenv from "dotenv";
 import { connectDB } from "./config/db.js";
 import chatRoute from "./routes/chat.route.js";
 import cookieParser from "cookie-parser";
+import messageRoutes from "./routes/message.route.js";
 dotenv.config();
 
 const app = express();
 
-app.use(cors());
+app.use(
+  cors({
+    origin: "http://localhost:3000",
+    credentials: true,
+  }),
+);
 app.use(express.json());
 app.use(cookieParser());
 
 const port = process.env.PORT;
 
 app.use("/api/v1/", chatRoute);
+app.use("/api/v1/", messageRoutes);
 
 const startServer = async () => {
   try {
