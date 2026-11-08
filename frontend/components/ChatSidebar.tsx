@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+
 import {
   MessageCircle,
   Plus,
@@ -19,19 +20,7 @@ import {
 
 import { getAllUsers, type ChatUser } from "@/lib/user.api";
 import { useAuth } from "@/context/AuthContext";
-
-type SidebarChat = {
-  user: ChatUser;
-  lastMessage?: string;
-  unreadCount?: number;
-  isOnline?: boolean;
-};
-
-interface ChatSidebarProps {
-  onSelectUser?: (user: ChatUser) => void;
-  selectedUserId?: string;
-  chats?: SidebarChat[];
-}
+import { useChat } from "@/context/ChatContext";
 
 function getInitials(name: string) {
   return name
@@ -59,29 +48,38 @@ function getAvatarColor(name: string) {
   return avatarColors[index % avatarColors.length];
 }
 
-export default function ChatSidebar({
-  onSelectUser,
-  selectedUserId,
-  chats,
-}: ChatSidebarProps) {
+export default function ChatSidebar() {
   const router = useRouter();
   const pathname = usePathname();
+
   const { user, logout } = useAuth();
+
+  const {
+    chats,
+    selectedUser,
+    loadingChats,
+    loadingChat,
+    fetchAllChats,
+    setSelectedUser,
+  } = useChat();
 
   const [showAllUsers, setShowAllUsers] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
   const [allUsers, setAllUsers] = useState<ChatUser[]>([]);
-  const [selectedUsers, setSelectedUsers] = useState<ChatUser[]>([]);
   const [search, setSearch] = useState("");
+
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Close the drawer after navigating to another route.
+  useEffect(() => {
+    void fetchAllChats();
+  }, [fetchAllChats]);
+
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  // Load users when the discovery panel is opened.
   useEffect(() => {
     if (!showAllUsers || allUsers.length > 0) return;
 
@@ -96,12 +94,16 @@ export default function ChatSidebar({
         if (active) {
           setAllUsers(users.filter((item) => item._id !== user?.id));
         }
-      } catch {
+      } catch (error) {
+        console.error("Failed to fetch users:", error);
+
         if (active) {
           toast.error("Couldn't load users. Please try again.");
         }
       } finally {
-        if (active) setLoadingUsers(false);
+        if (active) {
+          setLoadingUsers(false);
+        }
       }
     };
 
@@ -110,53 +112,40 @@ export default function ChatSidebar({
     return () => {
       active = false;
     };
-  }, [showAllUsers, allUsers.length, user?.id]);
+  }, [showAllUsers, allUsers?.length, user?.id]);
 
   const visibleUsers = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = search?.trim().toLowerCase();
 
     if (!query) return allUsers;
 
     return allUsers.filter(
       (item) =>
-        item.name.toLowerCase().includes(query) ||
-        item.email.toLowerCase().includes(query),
+        item?.name?.toLowerCase().includes(query) ||
+        item?.email?.toLowerCase().includes(query),
     );
   }, [allUsers, search]);
 
   const visibleChats = useMemo(() => {
-    const sourceChats: SidebarChat[] =
-      chats ??
-      selectedUsers.map((selectedUser) => ({
-        user: selectedUser,
-      }));
+    const query = search?.trim().toLowerCase();
 
-    const query = search.trim().toLowerCase();
-
-    return sourceChats.filter(
+    return chats.filter(
       (chat) =>
-        chat.user.name.toLowerCase().includes(query) ||
-        chat.user.email.toLowerCase().includes(query),
+        chat?.otherUser?.name?.toLowerCase().includes(query) ||
+        chat?.otherUser?.email?.toLowerCase().includes(query),
     );
-  }, [chats, selectedUsers, search]);
+  }, [chats, search]);
 
-  const addUser = (selectedUser: ChatUser) => {
-    setSelectedUsers((previous) => {
-      if (previous.some((item) => item._id === selectedUser._id)) {
-        return previous;
-      }
-
-      return [selectedUser, ...previous];
-    });
-
-    onSelectUser?.(selectedUser);
-    setSearch("");
-    setShowAllUsers(false);
-    setMobileOpen(false);
+  const hasChat = (userId: string) => {
+    return chats.some((chat) => chat?.otherUser?._id === userId);
   };
 
-  const handleSelectChat = (chatUser: ChatUser) => {
-    onSelectUser?.(chatUser);
+  const handleSelectUser = async (selected: ChatUser) => {
+    if (loadingChat) return;
+
+    await setSelectedUser(selected);
+
+    setSearch("");
     setMobileOpen(false);
   };
 
@@ -172,9 +161,11 @@ export default function ChatSidebar({
 
     try {
       await logout();
+
       toast.success("Logged out successfully");
       router.replace("/login");
-    } catch {
+    } catch (error) {
+      console.error("Logout failed:", error);
       toast.error("Logout failed. Please try again.");
     } finally {
       setLoggingOut(false);
@@ -183,7 +174,6 @@ export default function ChatSidebar({
 
   return (
     <>
-      {/* Mobile hamburger */}
       <button
         type="button"
         onClick={() => setMobileOpen(true)}
@@ -193,7 +183,6 @@ export default function ChatSidebar({
         <Menu size={21} />
       </button>
 
-      {/* Mobile backdrop */}
       {mobileOpen && (
         <button
           type="button"
@@ -203,13 +192,11 @@ export default function ChatSidebar({
         />
       )}
 
-      {/* Sidebar drawer on mobile; permanent sidebar on desktop */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 flex h-dvh w-[min(88vw,340px)] flex-col border-r border-slate-200 bg-white shadow-2xl transition-transform duration-300 ease-out md:relative md:z-auto md:w-[320px] md:shrink-0 md:translate-x-0 md:shadow-none ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Brand */}
         <header className="flex h-19 shrink-0 items-center justify-between border-b border-slate-100 px-5">
           <button
             type="button"
@@ -227,6 +214,7 @@ export default function ChatSidebar({
               <span className="block text-lg font-bold tracking-tight text-slate-900">
                 ChatApp
               </span>
+
               <span className="block text-xs text-slate-500">
                 Stay connected
               </span>
@@ -262,7 +250,6 @@ export default function ChatSidebar({
           </div>
         </header>
 
-        {/* Search */}
         <div className="px-4 pb-4 pt-5">
           <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 transition focus-within:border-violet-300 focus-within:bg-white focus-within:ring-4 focus-within:ring-violet-50">
             <Search size={17} className="shrink-0 text-slate-400" />
@@ -290,16 +277,16 @@ export default function ChatSidebar({
           </div>
         </div>
 
-        {/* List heading */}
         <div className="flex items-center justify-between px-5 pb-3">
           <div>
             <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
               {showAllUsers ? "Discover people" : "Your conversations"}
             </h2>
+
             <p className="mt-1 text-xs text-slate-400">
               {showAllUsers
                 ? "Find someone new"
-                : `${visibleChats.length} conversations`}
+                : `${chats.length} conversations`}
             </p>
           </div>
 
@@ -320,7 +307,6 @@ export default function ChatSidebar({
           )}
         </div>
 
-        {/* Scrollable list */}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
           {showAllUsers ? (
             loadingUsers ? (
@@ -334,9 +320,11 @@ export default function ChatSidebar({
             ) : visibleUsers.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <Users size={30} className="mx-auto text-violet-400" />
+
                 <p className="mt-3 font-semibold text-slate-800">
                   No people found
                 </p>
+
                 <p className="mt-1 text-sm text-slate-500">
                   Try another name or email.
                 </p>
@@ -344,29 +332,29 @@ export default function ChatSidebar({
             ) : (
               <div className="space-y-1">
                 {visibleUsers.map((item) => {
-                  const added = selectedUsers.some(
-                    (selected) => selected._id === item._id,
-                  );
+                  const added = hasChat(item._id);
 
                   return (
                     <button
                       key={item._id}
                       type="button"
-                      onClick={() => addUser(item)}
-                      className="group flex w-full items-center gap-3 rounded-xl p-3 text-left transition hover:bg-violet-50"
+                      disabled={loadingChat}
+                      onClick={() => void handleSelectUser(item)}
+                      className="group flex w-full items-center gap-3 rounded-xl p-3 text-left transition hover:bg-violet-50 disabled:opacity-60"
                     >
                       <span
                         className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${getAvatarColor(item.name)}`}
                       >
-                        {getInitials(item.name)}
+                        {getInitials(item?.name)}
                       </span>
 
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-slate-800">
-                          {item.name}
+                          {item?.name}
                         </span>
+
                         <span className="mt-1 block truncate text-xs text-slate-500">
-                          {item.email}
+                          {item?.email}
                         </span>
                       </span>
 
@@ -377,13 +365,27 @@ export default function ChatSidebar({
                             : "bg-slate-100 text-slate-500 group-hover:bg-violet-700 group-hover:text-white"
                         }`}
                       >
-                        {added ? <Check size={16} /> : <Plus size={17} />}
+                        {loadingChat ? (
+                          <LoaderCircle size={16} className="animate-spin" />
+                        ) : added ? (
+                          <Check size={16} />
+                        ) : (
+                          <Plus size={17} />
+                        )}
                       </span>
                     </button>
                   );
                 })}
               </div>
             )
+          ) : loadingChats ? (
+            <div className="flex flex-col items-center gap-3 py-14 text-slate-400">
+              <LoaderCircle
+                size={25}
+                className="animate-spin text-violet-600"
+              />
+              <p className="text-sm">Loading conversations...</p>
+            </div>
           ) : visibleChats.length === 0 ? (
             <div className="px-5 py-12 text-center">
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-50 text-violet-600">
@@ -393,6 +395,7 @@ export default function ChatSidebar({
               <p className="mt-4 font-semibold text-slate-800">
                 No conversations yet
               </p>
+
               <p className="mt-1 text-sm leading-5 text-slate-500">
                 Start a conversation with someone.
               </p>
@@ -412,15 +415,20 @@ export default function ChatSidebar({
           ) : (
             <div className="space-y-1">
               {visibleChats.map((chat) => {
-                const chatUser = chat.user;
-                const selected = selectedUserId === chatUser._id;
-                const unread = chat.unreadCount ?? 0;
+                const chatUser = chat.otherUser;
+
+                if (!chatUser) return null;
+
+                const selected = selectedUser?._id === chatUser?._id;
+
+                const unread = chat?.unseenCount ?? 0;
 
                 return (
                   <button
-                    key={chatUser._id}
+                    key={chat?._id}
                     type="button"
-                    onClick={() => handleSelectChat(chatUser)}
+                    disabled={loadingChat}
+                    onClick={() => void handleSelectUser(chatUser)}
                     className={`group flex w-full items-center gap-3 rounded-xl p-3 text-left transition ${
                       selected
                         ? "bg-violet-50 ring-1 ring-violet-100"
@@ -430,15 +438,7 @@ export default function ChatSidebar({
                     <span
                       className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${getAvatarColor(chatUser.name)}`}
                     >
-                      {getInitials(chatUser.name)}
-
-                      {chat.isOnline !== undefined && (
-                        <span
-                          className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${
-                            chat.isOnline ? "bg-emerald-500" : "bg-slate-300"
-                          }`}
-                        />
-                      )}
+                      {getInitials(chatUser?.name)}
                     </span>
 
                     <span className="min-w-0 flex-1">
@@ -450,7 +450,7 @@ export default function ChatSidebar({
                               : "font-semibold text-slate-800"
                           }`}
                         >
-                          {chatUser.name}
+                          {chatUser?.name}
                         </span>
 
                         {unread > 0 && (
@@ -467,7 +467,7 @@ export default function ChatSidebar({
                             : "text-slate-500"
                         }`}
                       >
-                        {chat.lastMessage || "Start a conversation"}
+                        {chat?.latestMessage?.text || "Start a conversation"}
                       </span>
                     </span>
 
@@ -486,7 +486,6 @@ export default function ChatSidebar({
           )}
         </div>
 
-        {/* Clickable profile */}
         <footer className="shrink-0 border-t border-slate-200 bg-slate-50 p-3">
           <button
             type="button"
@@ -501,6 +500,7 @@ export default function ChatSidebar({
               <span className="block truncate text-sm font-semibold text-slate-900">
                 {user?.name || "My profile"}
               </span>
+
               <span className="mt-0.5 block truncate text-xs text-slate-500">
                 View and edit profile
               </span>
@@ -511,7 +511,7 @@ export default function ChatSidebar({
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             disabled={loggingOut}
             className="mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"
           >

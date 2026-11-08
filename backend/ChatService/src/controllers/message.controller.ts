@@ -106,15 +106,11 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
   const chatId = req.params.chatId;
 
   if (typeof chatId !== "string" || !chatId.trim()) {
-    return res.status(400).json({
-      message: "Chat ID is required",
-    });
+    return res.status(400).json({ message: "Chat ID is required" });
   }
 
   if (!mongoose.Types.ObjectId.isValid(chatId)) {
-    return res.status(400).json({
-      message: "Invalid chat ID",
-    });
+    return res.status(400).json({ message: "Invalid chat ID" });
   }
 
   const chat = await chatModel.findOne({
@@ -123,10 +119,21 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
   });
 
   if (!chat) {
-    return res.status(404).json({
-      message: "Chat not found",
-    });
+    return res.status(404).json({ message: "Chat not found" });
   }
+
+    {
+      chatId,
+      senderId: { $ne: userId },
+      seen: false,
+    },
+    {
+      $set: {
+        seen: true,
+        seenAt: new Date(),
+      },
+    },
+  );
 
   const messages = await messageModel.find({ chatId }).sort({ createdAt: 1 });
 

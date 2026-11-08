@@ -4,9 +4,16 @@ const createApi = (baseURL?: string) => {
   const instance = axios.create({
     baseURL,
     withCredentials: true,
-    headers: {
-      "Content-Type": "application/json",
-    },
+  });
+
+  instance.interceptors.request.use((config) => {
+    if (config.data instanceof FormData) {
+      config.headers.delete("Content-Type");
+    } else if (!config.headers.get("Content-Type")) {
+      config.headers.set("Content-Type", "application/json");
+    }
+
+    return config;
   });
 
   let refreshPromise: Promise<unknown> | null = null;
