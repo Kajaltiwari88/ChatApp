@@ -9,4 +9,5 @@ const userProfileRoutes = Router();
 
 userProfileRoutes.get("/users", authMiddleware, getAllUsers);
 userProfileRoutes.get("/users/:id", authMiddleware, getUserById);
+
 export default userProfileRoutes;

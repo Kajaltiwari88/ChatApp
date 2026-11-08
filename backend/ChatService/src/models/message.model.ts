@@ -1,17 +1,25 @@
-import mongoose, { Schema, Document } from "mongoose";
+import mongoose, { Schema, Document, Types } from "mongoose";
 
 interface IMessage extends Document {
-  chatId: string;
+  chatId: Types.ObjectId;
   senderId: string;
-  text: string;
+  text?: string;
+  image?: {
+    url: string;
+    publicId: string;
+  };
+  messageType: "text" | "image";
+  seen: boolean;
+  seenAt: Date;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const messageSchema: Schema<IMessage> = new Schema(
+const messageSchema = new Schema<IMessage>(
   {
     chatId: {
-      type: String,
+      type: Schema.Types.ObjectId,
+      ref: "chat",
       required: true,
     },
     senderId: {
@@ -20,8 +28,24 @@ const messageSchema: Schema<IMessage> = new Schema(
     },
     text: {
       type: String,
-      required: true,
       trim: true,
+    },
+    image: {
+      url: String,
+      publicId: String,
+    },
+    messageType: {
+      type: String,
+      enum: ["text", "image"],
+      default: "text",
+    },
+    seen: {
+      type: Boolean,
+      default: false,
+    },
+    seenAt: {
+      type: Date,
+      default: null,
     },
   },
   { timestamps: true },
