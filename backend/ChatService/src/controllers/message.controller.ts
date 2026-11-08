@@ -122,6 +122,7 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Chat not found" });
   }
 
+  await messageModel.updateMany(
     {
       chatId,
       senderId: { $ne: userId },
