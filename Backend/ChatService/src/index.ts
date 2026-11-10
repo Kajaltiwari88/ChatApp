@@ -5,9 +5,8 @@ import { connectDB } from "./config/db.js";
 import chatRoute from "./routes/chat.route.js";
 import cookieParser from "cookie-parser";
 import messageRoutes from "./routes/message.route.js";
+import { app, server } from "./config/socket.js";
 dotenv.config();
-
-const app = express();
 
 app.use(
   cors({
@@ -26,7 +25,7 @@ app.use("/api/v1/", messageRoutes);
 const startServer = async () => {
   try {
     await connectDB();
-    app.listen(port, () => {
+    server.listen(port, () => {
       console.log(`Server is running on port ${port}`);
     });
   } catch (error) {

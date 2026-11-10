@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "../context/AuthContext";
+import { SocketProvider } from "@/context/SocketContext";
 
 export const metadata: Metadata = {
   title: "Chat App",
@@ -13,8 +14,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en">
       <body className="min-h-full flex flex-col">
         <AuthProvider>
-          {children}
-          <Toaster position="top-right" reverseOrder={false} />
+          <SocketProvider>
+            {children}
+            <Toaster position="top-right" reverseOrder={false} />
+          </SocketProvider>
         </AuthProvider>
       </body>
     </html>

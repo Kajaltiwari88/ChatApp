@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 import { TryCatch } from "../helpers/TryCatch.js";
 import { chatModel } from "../models/chat.model.js";
 import { messageModel } from "../models/message.model.js";
+import { getReceiverSocketId, io } from "../config/socket.js";
 
 export const sendMessage = TryCatch(async (req: Request, res: Response) => {
   const senderId = res.locals.userId;
@@ -56,13 +57,23 @@ export const sendMessage = TryCatch(async (req: Request, res: Response) => {
     });
   }
 
-  //socket.io logic to emit message to the other user can be added here
+  const receiverSocketId = getReceiverSocketId(otherUserId.toString());
+
+  let isReceiverInChatRoom = false;
+
+  if (receiverSocketId) {
+    const receiverSocket = io.sockets.sockets.get(receiverSocketId);
+
+    if (receiverSocket && receiverSocket.rooms.has(chatId.toString())) {
+      isReceiverInChatRoom = true;
+    }
+  }
 
   const messageData: any = {
     chatId,
     senderId,
-    seen: false,
-    seenAt: null,
+    seen: isReceiverInChatRoom,
+    seenAt: isReceiverInChatRoom ? new Date() : null,
   };
 
   if (image) {
@@ -70,6 +81,7 @@ export const sendMessage = TryCatch(async (req: Request, res: Response) => {
       url: image.path,
       publicId: image.filename,
     };
+
     messageData.messageType = "image";
     messageData.text = text || "";
   } else {
@@ -78,7 +90,6 @@ export const sendMessage = TryCatch(async (req: Request, res: Response) => {
   }
 
   const message = new messageModel(messageData);
-
   const savedMessage = await message.save();
 
   const latestMessageText = image ? "📷 Sent an image" : text;
@@ -86,13 +97,30 @@ export const sendMessage = TryCatch(async (req: Request, res: Response) => {
   await chatModel.findByIdAndUpdate(
     chatId,
     {
-      latestMessage: { text: latestMessageText, sender: senderId },
+      latestMessage: {
+        text: latestMessageText,
+        sender: senderId,
+      },
       updatedAt: new Date(),
     },
     { new: true },
   );
 
-  //emit the message to the other user using socket.io
+  // Send real-time message ONLY to receiver
+  if (receiverSocketId) {
+    io.to(receiverSocketId).emit("newMessage", savedMessage);
+  }
+
+  // Notify sender when receiver is already in the chat
+  const senderSocketId = getReceiverSocketId(senderId.toString());
+
+  if (isReceiverInChatRoom && senderSocketId) {
+    io.to(senderSocketId).emit("messageSeen", {
+      messageId: savedMessage._id,
+      chatId,
+      seenBy: otherUserId,
+    });
+  }
 
   return res.status(201).json({
     message: "Message sent successfully",
@@ -122,19 +150,44 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Chat not found" });
   }
 
-  await messageModel.updateMany(
-    {
-      chatId,
-      senderId: { $ne: userId },
-      seen: false,
-    },
-    {
-      $set: {
-        seen: true,
-        seenAt: new Date(),
+  // Find unseen messages before updating them
+  const unseenMessages = await messageModel.find({
+    chatId,
+    senderId: { $ne: userId },
+    seen: false,
+  });
+
+  if (unseenMessages.length > 0) {
+    await messageModel.updateMany(
+      {
+        chatId,
+        senderId: { $ne: userId },
+        seen: false,
       },
-    },
-  );
+      {
+        $set: {
+          seen: true,
+          seenAt: new Date(),
+        },
+      },
+    );
+
+    // Notify each sender
+    const senderIds = [
+      ...new Set(unseenMessages.map((msg) => msg.senderId.toString())),
+    ];
+
+    senderIds.forEach((senderId) => {
+      const senderSocketId = getReceiverSocketId(senderId);
+
+      if (senderSocketId) {
+        io.to(senderSocketId).emit("messageSeen", {
+          chatId,
+          seenBy: userId,
+        });
+      }
+    });
+  }
 
   const messages = await messageModel.find({ chatId }).sort({ createdAt: 1 });
 

@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 
 import { ChatProvider } from "@/context/ChatContext";
 import MainClientLayout from "./MainClientLayout";
+import { SocketProvider } from "@/context/SocketContext";
 
 async function ProtectedContent({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
@@ -14,9 +15,11 @@ async function ProtectedContent({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ChatProvider>
-      <MainClientLayout>{children}</MainClientLayout>
-    </ChatProvider>
+    <SocketProvider>
+      <ChatProvider>
+        <MainClientLayout>{children}</MainClientLayout>
+      </ChatProvider>
+    </SocketProvider>
   );
 }
 

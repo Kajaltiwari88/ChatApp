@@ -6,11 +6,13 @@ import {
   useState,
   useCallback,
   type ReactNode,
+  useEffect,
 } from "react";
 
 import { chatApi } from "@/lib/api";
 import type { ChatUser } from "@/lib/user.api";
 import toast from "react-hot-toast";
+import { SocketData } from "./SocketContext";
 
 export interface ChatMessage {
   _id: string;
@@ -60,6 +62,7 @@ interface ChatContextType {
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
 export function ChatProvider({ children }: { children: ReactNode }) {
+  const { socket } = SocketData();
   const [selectedUser, setSelectedUserState] = useState<ChatUser | null>(null);
 
   const [chatId, setChatId] = useState<string | null>(null);
@@ -194,6 +197,28 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     },
     [chatId, sendingMessage],
   );
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleNewMessage = (newMessage: ChatMessage) => {
+      if (String(newMessage.chatId) !== String(chatId)) return;
+
+      setMessages((prev) => {
+        const exists = prev.some((msg) => msg._id === newMessage._id);
+
+        if (exists) return prev;
+
+        return [...prev, newMessage];
+      });
+    };
+
+    socket.on("newMessage", handleNewMessage);
+
+    return () => {
+      socket.off("newMessage", handleNewMessage);
+    };
+  }, [socket, chatId]);
 
   return (
     <ChatContext.Provider

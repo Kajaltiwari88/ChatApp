@@ -21,6 +21,7 @@ import {
 import { getAllUsers, type ChatUser } from "@/lib/user.api";
 import { useAuth } from "@/context/AuthContext";
 import { useChat } from "@/context/ChatContext";
+import { SocketData } from "@/context/SocketContext";
 
 function getInitials(name: string) {
   return name
@@ -54,6 +55,8 @@ export default function ChatSidebar() {
 
   const { user, logout } = useAuth();
 
+  const { onlineUsers } = SocketData();
+
   const {
     chats,
     selectedUser,
@@ -71,6 +74,10 @@ export default function ChatSidebar() {
 
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const isUserOnline = (userId: string) => {
+    return onlineUsers.includes(String(userId));
+  };
 
   useEffect(() => {
     void fetchAllChats();
@@ -137,7 +144,9 @@ export default function ChatSidebar() {
   }, [chats, search]);
 
   const hasChat = (userId: string) => {
-    return chats.some((chat) => chat?.otherUser?._id === userId);
+    return chats.some(
+      (chat) => String(chat?.otherUser?._id) === String(userId),
+    );
   };
 
   const handleSelectUser = async (selected: ChatUser) => {
@@ -333,6 +342,7 @@ export default function ChatSidebar() {
               <div className="space-y-1">
                 {visibleUsers.map((item) => {
                   const added = hasChat(item._id);
+                  const online = isUserOnline(item._id);
 
                   return (
                     <button
@@ -343,9 +353,16 @@ export default function ChatSidebar() {
                       className="group flex w-full items-center gap-3 rounded-xl p-3 text-left transition hover:bg-violet-50 disabled:opacity-60"
                     >
                       <span
-                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${getAvatarColor(item.name)}`}
+                        className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${getAvatarColor(item.name)}`}
                       >
                         {getInitials(item?.name)}
+
+                        <span
+                          title={online ? "Online" : "Offline"}
+                          className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${
+                            online ? "bg-green-500" : "bg-slate-300"
+                          }`}
+                        />
                       </span>
 
                       <span className="min-w-0 flex-1">
@@ -414,14 +431,17 @@ export default function ChatSidebar() {
             </div>
           ) : (
             <div className="space-y-1">
-              {visibleChats.map((chat) => {
-                const chatUser = chat.otherUser;
+              {visibleChats?.map((chat) => {
+                const chatUser = chat?.otherUser;
 
                 if (!chatUser) return null;
 
-                const selected = selectedUser?._id === chatUser?._id;
+                const selected =
+                  String(selectedUser?._id) === String(chatUser?._id);
 
                 const unread = chat?.unseenCount ?? 0;
+                const online = isUserOnline(chatUser?._id);
+                console.log("unread", unread);
 
                 return (
                   <button
@@ -439,6 +459,13 @@ export default function ChatSidebar() {
                       className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold ${getAvatarColor(chatUser.name)}`}
                     >
                       {getInitials(chatUser?.name)}
+
+                      <span
+                        title={online ? "Online" : "Offline"}
+                        className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${
+                          online ? "bg-green-500" : "bg-slate-300"
+                        }`}
+                      />
                     </span>
 
                     <span className="min-w-0 flex-1">
