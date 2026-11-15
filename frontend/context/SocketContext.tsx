@@ -28,6 +28,7 @@ export const SocketProvider = ({ children }: SocketProviderProps) => {
   const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [onlineUsers, setOnlineUsers] = useState<string[]>([]);
+
   useEffect(() => {
     const userId = user?.id;
 
@@ -42,11 +43,15 @@ export const SocketProvider = ({ children }: SocketProviderProps) => {
     });
 
     newSocket.on("connect", () => {
-      console.log("Socket connected:", newSocket?.id);
+      console.log("CONNECTED SOCKET:", newSocket.id);
+    });
+
+    newSocket.on("newMessage", (message) => {
+      console.log("SOCKET CONTEXT RECEIVED MESSAGE:", message);
     });
 
     newSocket.on("getOnlineUsers", (users: string[]) => {
-    //   console.log("Online users received:", users);
+      //   console.log("Online users received:", users);
       setOnlineUsers(users);
     });
 

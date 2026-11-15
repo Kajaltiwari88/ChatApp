@@ -7,12 +7,14 @@ import {
   useCallback,
   type ReactNode,
   useEffect,
+  useRef,
 } from "react";
 
 import { chatApi } from "@/lib/api";
 import type { ChatUser } from "@/lib/user.api";
 import toast from "react-hot-toast";
 import { SocketData } from "./SocketContext";
+import { useAuth } from "./AuthContext";
 
 export interface ChatMessage {
   _id: string;
@@ -63,6 +65,7 @@ const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
 export function ChatProvider({ children }: { children: ReactNode }) {
   const { socket } = SocketData();
+  const { user } = useAuth();
   const [selectedUser, setSelectedUserState] = useState<ChatUser | null>(null);
 
   const [chatId, setChatId] = useState<string | null>(null);
@@ -73,6 +76,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [loadingChat, setLoadingChat] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
+  const messageSound = useRef<HTMLAudioElement | null>(null);
+  const chatsRef = useRef<Chat[]>([]);
+
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
+
+  useEffect(() => {
+    messageSound.current = new Audio("/sounds/message_sound.mp3");
+  }, []);
 
   const fetchAllChats = useCallback(async () => {
     setLoadingChats(true);
@@ -80,7 +93,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     try {
       const { data } = await chatApi.get("/all-chats");
 
-      setChats(data.chats ?? []);
+      setChats(data?.chats ?? []);
     } catch (error: any) {
       console.error("Failed to fetch chats:", error);
       toast.error(error?.response?.data?.message || "Failed to fetch chats");
@@ -100,10 +113,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     try {
       const { data } = await chatApi.post("/create-new-chat", {
-        otherUserId: user._id,
+        otherUserId: user?._id,
       });
 
-      setChatId(data.chatId);
+      setChatId(data?.chatId);
     } catch (error: any) {
       const response = error?.response?.data;
 
@@ -121,12 +134,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const fetchMessages = useCallback(async () => {
     if (!chatId) return;
 
+    const currentChat = chatsRef.current.find(
+      (chat) => String(chat._id) === String(chatId),
+    );
+
+    const hasUnreadMessages = (currentChat?.unseenCount ?? 0) > 0;
+
     setLoadingMessages(true);
 
     try {
       const { data } = await chatApi.get(`/messages/${chatId}`);
 
       setMessages(data?.messages ?? []);
+
+      // if (hasUnreadMessages) {
+      //   messageSound.current?.play().catch((error) => {
+      //     console.log("Message sound playback failed:", error);
+      //   });
+      // }
 
       setChats((previous) =>
         previous.map((chat) =>
@@ -171,7 +196,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
         setChats((previous) =>
           previous.map((chat) =>
-            String(chat._id) === String(chatId)
+            String(chat?._id) === String(chatId)
               ? {
                   ...chat,
                   latestMessage: {
@@ -201,16 +226,36 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!socket) return;
 
-    const handleNewMessage = (newMessage: ChatMessage) => {
-      if (String(newMessage.chatId) !== String(chatId)) return;
+    const handleNewMessage = (message: ChatMessage) => {
+      const isCurrentChat = String(message.chatId) === String(chatId);
 
-      setMessages((prev) => {
-        const exists = prev.some((msg) => msg._id === newMessage._id);
+      setChats((previous) =>
+        previous.map((chat) =>
+          String(chat._id) === String(message.chatId)
+            ? {
+                ...chat,
+                latestMessage: {
+                  sender: message.senderId,
+                  text: message.text || "📷 Sent an image",
+                },
+                updatedAt: message.createdAt,
+                unseenCount: isCurrentChat
+                  ? chat.unseenCount
+                  : (chat.unseenCount ?? 0) + 1,
+              }
+            : chat,
+        ),
+      );
 
-        if (exists) return prev;
+      if (isCurrentChat) {
+        setMessages((previous) =>
+          previous.some((item) => item._id === message._id)
+            ? previous
+            : [...previous, message],
+        );
+      }
 
-        return [...prev, newMessage];
-      });
+      messageSound.current?.play().catch(console.error);
     };
 
     socket.on("newMessage", handleNewMessage);
@@ -219,6 +264,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       socket.off("newMessage", handleNewMessage);
     };
   }, [socket, chatId]);
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleMessageSeen = (data: {
+      chatId: string;
+      messageId?: string;
+      messageIds?: string[];
+      seenAt: string;
+    }) => {
+      const ids =
+        data?.messageIds ?? (data?.messageId ? [data?.messageId] : []);
+
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg?._id && ids.includes(msg?._id)
+            ? { ...msg, seen: true, seenAt: data?.seenAt }
+            : msg,
+        ),
+      );
+    };
+
+    socket.on("messageSeen", handleMessageSeen);
+
+    return () => {
+      socket.off("messageSeen", handleMessageSeen);
+    };
+  }, [socket]);
 
   return (
     <ChatContext.Provider

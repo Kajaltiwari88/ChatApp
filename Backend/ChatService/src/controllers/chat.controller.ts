@@ -48,7 +48,7 @@ export const createNewChat = TryCatch(async (req: Request, res: Response) => {
 });
 
 export const getAllChats = TryCatch(async (req: Request, res: Response) => {
-  const userId = res.locals.userId;
+  const userId = String(res.locals.userId);
 
   if (!userId) {
     return res.status(400).json({
@@ -56,17 +56,14 @@ export const getAllChats = TryCatch(async (req: Request, res: Response) => {
     });
   }
 
-  const chats = await chatModel
-    .find({
-      users: userId,
-    })
-    .sort({ updatedAt: -1 });
+  const chats = await chatModel.find({ users: userId }).sort({ updatedAt: -1 });
 
-  const chatWthUserData = await Promise.all(
+  const chatWithUserData = await Promise.all(
     chats.map(async (chat) => {
-      const otherUserId = chat?.users?.find((id) => id !== userId);
+      const otherUserId = chat.users.find((id) => String(id) !== userId);
+
       const unseenCount = await messageModel.countDocuments({
-        chatId: chat?._id,
+        chatId: chat._id,
         senderId: { $ne: userId },
         seen: false,
       });
@@ -83,14 +80,16 @@ export const getAllChats = TryCatch(async (req: Request, res: Response) => {
             },
           },
         );
+
         return {
           ...chat.toObject(),
-          latestMessage: chat?.latestMessage || null,
-          otherUser: data,
+          latestMessage: chat.latestMessage || null,
+          otherUser: data?.user ?? data,
           unseenCount,
         };
       } catch (error: any) {
         console.error("Error fetching user data:", error);
+
         return {
           ...chat.toObject(),
           latestMessage: chat.latestMessage || null,
@@ -103,8 +102,9 @@ export const getAllChats = TryCatch(async (req: Request, res: Response) => {
       }
     }),
   );
-  res.status(200).json({
+
+  return res.status(200).json({
     message: "Chats retrieved successfully",
-    chats: chatWthUserData,
+    chats: chatWithUserData,
   });
 });

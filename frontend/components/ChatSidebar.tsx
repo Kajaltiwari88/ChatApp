@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   Menu,
   UserRound,
+  CornerDownLeft,
 } from "lucide-react";
 
 import { getAllUsers, type ChatUser } from "@/lib/user.api";
@@ -80,8 +81,10 @@ export default function ChatSidebar() {
   };
 
   useEffect(() => {
-    void fetchAllChats();
-  }, [fetchAllChats]);
+    if (!user?.id) return;
+
+    fetchAllChats();
+  }, [user?.id, fetchAllChats]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -441,8 +444,6 @@ export default function ChatSidebar() {
 
                 const unread = chat?.unseenCount ?? 0;
                 const online = isUserOnline(chatUser?._id);
-                console.log("unread", unread);
-
                 return (
                   <button
                     key={chat?._id}
@@ -486,15 +487,19 @@ export default function ChatSidebar() {
                           </span>
                         )}
                       </span>
-
-                      <span
-                        className={`mt-1 block truncate text-xs ${
-                          unread
-                            ? "font-medium text-slate-700"
-                            : "text-slate-500"
-                        }`}
-                      >
-                        {chat?.latestMessage?.text || "Start a conversation"}
+                      <span className="flex items-center justify-between gap-2">
+                        <span
+                          className={`mt-1 block truncate text-xs ${
+                            unread
+                              ? "font-medium text-slate-700"
+                              : "text-slate-500"
+                          }`}
+                        >
+                          {chat?.latestMessage?.text || "Start a conversation"}
+                        </span>
+                        {unread > 0 && (
+                          <CornerDownLeft size={16} className="mr-0.5" />
+                        )}
                       </span>
                     </span>
 

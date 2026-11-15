@@ -116,9 +116,10 @@ export const sendMessage = TryCatch(async (req: Request, res: Response) => {
 
   if (isReceiverInChatRoom && senderSocketId) {
     io.to(senderSocketId).emit("messageSeen", {
-      messageId: savedMessage._id,
+      messageId: savedMessage._id.toString(),
       chatId,
       seenBy: otherUserId,
+      seenAt: savedMessage.seenAt,
     });
   }
 
@@ -134,30 +135,41 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
   const chatId = req.params.chatId;
 
   if (typeof chatId !== "string" || !chatId.trim()) {
-    return res.status(400).json({ message: "Chat ID is required" });
+    return res.status(400).json({
+      message: "Chat ID is required",
+    });
   }
 
   if (!mongoose.Types.ObjectId.isValid(chatId)) {
-    return res.status(400).json({ message: "Invalid chat ID" });
+    return res.status(400).json({
+      message: "Invalid chat ID",
+    });
   }
 
+  // Verify that the user belongs to this chat
   const chat = await chatModel.findOne({
     _id: chatId,
     users: userId,
   });
 
   if (!chat) {
-    return res.status(404).json({ message: "Chat not found" });
+    return res.status(404).json({
+      message: "Chat not found",
+    });
   }
 
-  // Find unseen messages before updating them
-  const unseenMessages = await messageModel.find({
-    chatId,
-    senderId: { $ne: userId },
-    seen: false,
-  });
+  // Find unseen messages sent by other users
+  const unseenMessages = await messageModel
+    .find({
+      chatId,
+      senderId: { $ne: userId },
+      seen: false,
+    })
+    .lean();
 
   if (unseenMessages.length > 0) {
+    const seenAt = new Date();
+
     await messageModel.updateMany(
       {
         chatId,
@@ -167,7 +179,7 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
       {
         $set: {
           seen: true,
-          seenAt: new Date(),
+          seenAt,
         },
       },
     );
@@ -177,13 +189,16 @@ export const getMessages = TryCatch(async (req: Request, res: Response) => {
       ...new Set(unseenMessages.map((msg) => msg.senderId.toString())),
     ];
 
+    const messageIds = unseenMessages.map((msg) => msg._id.toString());
+
     senderIds.forEach((senderId) => {
       const senderSocketId = getReceiverSocketId(senderId);
 
       if (senderSocketId) {
         io.to(senderSocketId).emit("messageSeen", {
           chatId,
-          seenBy: userId,
+          messageIds,
+          seenAt,
         });
       }
     });
