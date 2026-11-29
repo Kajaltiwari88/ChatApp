@@ -8,8 +8,9 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: "*",
+    origin: ["http://localhost:3000", process.env.FRONTEND_URL!],
     methods: ["GET", "POST"],
+    credentials: true,
   },
 });
 
@@ -17,7 +18,7 @@ const userSocketMap: Record<string, string> = {};
 
 export const getReceiverSocketId = (receiverId: string): string | undefined => {
   return userSocketMap[receiverId];
-}
+};
 
 io.on("connection", (socket: Socket) => {
   console.log("A user connected:", socket?.id);
