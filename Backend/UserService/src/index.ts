@@ -14,7 +14,10 @@ dotenv.config();
 const app = express();
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin: [
+      "http://localhost:3000",
+      "https://chat-app-seven-sooty-xqy32vp5cy.vercel.app",
+    ],
     credentials: true,
   }),
 );
