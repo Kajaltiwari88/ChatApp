@@ -1,6 +1,9 @@
 import express from "express";
 import http from "http";
 import { Server, Socket } from "socket.io";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 const app = express();
 
